@@ -61,7 +61,7 @@ export async function POST(
     .eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  revalidateTag(`league-${id}`, 'max')
+  revalidateTag(`league-${id}`, { expire: 0 })
   devCacheBust(id)
   return NextResponse.json({ theme: body.theme })
 }

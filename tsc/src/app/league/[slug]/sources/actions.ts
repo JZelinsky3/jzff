@@ -277,7 +277,7 @@ export async function syncSource(
       .update({ last_synced_at: new Date().toISOString() })
       .eq('id', sourceId)
     await db.from('leagues').update({ last_synced_at: new Date().toISOString() }).eq('id', leagueId)
-    revalidateTag(`league-${leagueId}`, 'max')
+    revalidateTag(`league-${leagueId}`, { expire: 0 })
     devCacheBust(leagueId)
     revalidatePath(`/league/${access.slug}/sources`)
     revalidatePath(`/league/${access.slug}`)

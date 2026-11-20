@@ -64,7 +64,7 @@ export async function POST(
 
   // Bust the per-league cache so the next render of the public page picks
   // up the new theme without waiting on the unstable_cache TTL.
-  revalidateTag(`league-${id}`, 'max')
+  revalidateTag(`league-${id}`, { expire: 0 })
   devCacheBust(id)
   return NextResponse.json({ theme: body.theme })
 }

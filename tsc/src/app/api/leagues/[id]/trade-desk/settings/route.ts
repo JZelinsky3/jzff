@@ -134,7 +134,7 @@ export async function POST(
 
   // Bust the per-league cache tag so any unstable_cache-backed reads
   // (bundle export, future Analyzer caches) pick up the new settings.
-  revalidateTag(`league-${id}`, 'max')
+  revalidateTag(`league-${id}`, { expire: 0 })
   devCacheBust(id)
 
   return NextResponse.json({ settings: next, isCommish: true, leagueId: id })

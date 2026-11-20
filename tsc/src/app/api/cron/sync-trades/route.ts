@@ -163,7 +163,7 @@ export async function GET(req: Request) {
   // sync; a trades-only pass touching it would tell a commissioner their
   // matchups were current when they are up to a week old.
   for (const leagueId of touchedLeagues) {
-    revalidateTag(`league-${leagueId}`, 'max')
+    revalidateTag(`league-${leagueId}`, { expire: 0 })
     devCacheBust(leagueId)
   }
 

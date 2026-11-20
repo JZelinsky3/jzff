@@ -43,6 +43,6 @@ export async function setCupReopen(slug: string, week: number, open: boolean): P
   if (error) return { ok: false, error: 'That didn’t save. Try again.' }
 
   // The almanac strip says "Pick now" off the same lock.
-  revalidateTag(`league-${league.id}`, 'max')
+  revalidateTag(`league-${league.id}`, { expire: 0 })
   return { ok: true, until }
 }

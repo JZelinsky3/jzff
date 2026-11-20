@@ -48,7 +48,12 @@ export async function POST(req: NextRequest): Promise<Response> {
   // browser each time) showed up as two dozen new "people" on pams on
   // 2026-10-13.
   if (process.env.VERCEL_ENV !== 'production') return skipped()
-  if (BOT_UA.test(req.headers.get('user-agent') ?? '')) return skipped()
+  // The page now waits for human input before pinging (lib/leagueVisit.ts),
+  // which is what stops crawlers wearing a normal Chrome UA. This is the
+  // cheap backstop: no UA at all, a bot UA, or headless Chrome admitting it
+  // in the client hints while the UA string pretends otherwise.
+  const ua = req.headers.get('user-agent') ?? ''
+  if (!ua || BOT_UA.test(ua) || /HeadlessChrome/i.test(req.headers.get('sec-ch-ua') ?? '')) return skipped()
   let body: unknown
   try {
     body = await req.json()

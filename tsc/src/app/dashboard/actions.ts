@@ -45,7 +45,7 @@ export async function deleteLeague(input: z.infer<typeof DeleteSchema>): Promise
   if (error) return { ok: false, error: error.message }
 
   // Bust caches so the now-404'd public almanac doesn't keep serving from cache.
-  revalidateTag(`league-${leagueId}`, 'max')
+  revalidateTag(`league-${leagueId}`, { expire: 0 })
   devCacheBust(leagueId)
   revalidatePath('/dashboard')
   revalidatePath(`/leagues/${league.slug}`, 'layout')

@@ -65,7 +65,7 @@ export async function setLatestSeasonLive(input: z.infer<typeof ToggleSchema>): 
     if (setErr) return { ok: false, error: setErr.message }
   }
 
-  revalidateTag(`league-${parsed.data.leagueId}`, 'max')
+  revalidateTag(`league-${parsed.data.leagueId}`, { expire: 0 })
   revalidatePath(`/league/${access.slug}`)
   revalidatePath(`/league/${access.slug}/live`)
   return { ok: true }

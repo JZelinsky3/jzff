@@ -30,7 +30,7 @@ type Result<T> = ({ ok: true } & T) | { ok: false; error: string }
 // The public almanac memoizes each league's export under this tag; without the
 // bust, hand-entered data took up to the cache's hour to appear there.
 function bustExportCache(leagueId: string): void {
-  revalidateTag(`league-${leagueId}`, 'max')
+  revalidateTag(`league-${leagueId}`, { expire: 0 })
   devCacheBust(leagueId)
 }
 

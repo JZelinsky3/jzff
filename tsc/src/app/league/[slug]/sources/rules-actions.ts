@@ -329,7 +329,7 @@ export async function saveSeasonRules(input: {
   if (error) return { ok: false, error: error.message }
 
   // The almanac reads both at export time, so the bundle has to rebuild.
-  revalidateTag(`league-${input.leagueId}`, 'max')
+  revalidateTag(`league-${input.leagueId}`, { expire: 0 })
   devCacheBust(input.leagueId)
   revalidatePath(`/league/${access.slug}/sources`)
   return { ok: true }

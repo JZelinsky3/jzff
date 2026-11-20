@@ -75,7 +75,7 @@ export async function POST(
       // waiting 4 weeks for trades to age. Production cron should pass true.
       eligibleOnly: body.eligibleOnly ?? false,
     })
-    revalidateTag(`league-${id}`, 'max')
+    revalidateTag(`league-${id}`, { expire: 0 })
     devCacheBust(id)
     return NextResponse.json(result)
   } catch (err) {

@@ -9,7 +9,8 @@
 //   /leagues/pa-milk-society/data/managers/123.json   → exported JSON
 //
 // Caching: per-league bundle is memoized via unstable_cache with tag
-// `league-<id>`. The sync route bumps that tag.
+// `league-<id>` (@/lib/leagueBundleCache), and data files are CDN-cached
+// under the same tag. Writers bust it with { expire: 0 }.
 
 import { NextRequest, NextResponse } from 'next/server'
 import { promises as fs } from 'fs'
@@ -18,14 +19,19 @@ import { unstable_cache } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import {
-  exportLeague,
   exportFiltered,
   exportFilterKey,
   parseExportFilter,
   FILTERED_FILES,
-  type ExportBundle,
   type ExportFilter,
 } from '@/lib/export/pams'
+import {
+  getStampedLeagueBundle,
+  singleFlight,
+  BUNDLE_VERSION,
+  BUNDLE_TTL_S,
+  type StampedBundle,
+} from '@/lib/leagueBundleCache'
 import { devBundleGet, devBundleSet, devMetaGet, devMetaSet } from '@/lib/devCache'
 import { resolveLeagueTier, getLockReason, classifyLockedPath } from '@/lib/leagueTier'
 import {
@@ -829,104 +835,35 @@ const OG_CHAPTERS: Record<string, { page: string; label: string; desc: (name: st
   },
 }
 
-// Memoize each league's full JSON bundle. Bust via revalidateTag(`league-<id>`).
-// Prod: persistent unstable_cache with 1h TTL + tag bust on sync.
-// Dev: in-memory cache (30s TTL, see @/lib/devCache) so a page with multiple
-// data fetches (e.g. draft year tabs) doesn't re-run the full export per file.
-// Dev cache is also busted explicitly by the sync route after each ingest.
-function getBundle(leagueId: string, slug: string): Promise<ExportBundle> {
-  // Slug is included alongside leagueId because the jake-only live
-  // previews (records_watch.json, milestones.json) are computed inside
-  // exportLeague when slug === 'jake'. Cache key is (leagueId, slug) so a
-  // future slug rename rebuilds the bundle without waiting for revalidation.
-  if (process.env.NODE_ENV !== 'production') {
-    const cacheKey = `${leagueId}|${slug}`
-    // Cache the in-flight Promise itself, not just the resolved bundle.
-    // Hub renders trigger 5 parallel data/*.json requests; without this,
-    // each one that arrived before the first build finished kicked off
-    // its own exportLeague() call (~4s each). Now they all await one.
-    const inflight = devBundleGet(cacheKey)
-    if (inflight) return inflight
-    const fresh = exportLeague(leagueId, { slug })
-    devBundleSet(cacheKey, fresh)
-    return fresh
-  }
-  // Bundle schema version. Bump this when the bundle shape changes in a
-  // way that the templates need to see immediately — adding a new field,
-  // renaming an existing one, etc. Bumping forces unstable_cache to
-  // recompute on the next request instead of waiting out the 1h TTL.
-  //
-  // v81: current_form.json stopped counting half-played weeks, so every
-  // league that synced mid-week is holding a Form Sheet full of phantom
-  // 1-0 records until its bundle is rebuilt.
-  // v82: records_watch.json's Quickest-to-X chaser_sub carries points + ppg
-  // on the points tiers instead of a W-L that had nothing to do with the race.
-  // v83: multi-week playoff rounds fold into one game with per-week legs,
-  // league.json carries eras + season_rules, and the ESPN seed "champions"
-  // of 2026 are gone.
-  // v84: the weekly_lineups read used to hit Supabase's 8s statement
-  // timeout and fall back to no rows, so cached bundles can be missing Best
-  // Coach, Roster Building and the lineup half of Manager DNA.
-  const BUNDLE_VERSION = BUNDLE_VERSION_TAG
-  // Single-flight, the same reason dev does it: a hub landing fires the
-  // page plus five preloaded data/*.json files at once, and on a cold
-  // cache unstable_cache has nothing to hand back yet, so all six run
-  // their own exportLeague(). One league's full history, six times over,
-  // is what turns a cold open into a wait. Sharing the in-flight Promise
-  // collapses everything that lands on the same instance into one build.
-  const key = `${BUNDLE_VERSION}|${leagueId}|${slug}`
-  const inflight = bundleInFlight.get(key)
-  if (inflight) return inflight
-  const build = unstable_cache(
-    async () => exportLeague(leagueId, { slug }),
-    ['pams-bundle', BUNDLE_VERSION, leagueId, slug],
-    { tags: [`league-${leagueId}`], revalidate: 3600 }
-  )()
-  bundleInFlight.set(key, build)
-  // Only held for the life of the build — this dedupes concurrent callers,
-  // it isn't a second cache layer. unstable_cache owns the actual caching
-  // (and its tag bust), so nothing here can go stale behind it.
-  const release = () => {
-    if (bundleInFlight.get(key) === build) bundleInFlight.delete(key)
-  }
-  build.then(release, release)
-  return build
-}
-
-// Concurrent callers awaiting the same league bundle build. Keyed by
-// version|leagueId|slug and cleared the moment the build settles.
-const bundleInFlight = new Map<string, Promise<ExportBundle>>()
-
-const BUNDLE_VERSION_TAG = 'v84'
+// Each league's full JSON bundle comes from @/lib/leagueBundleCache, the
+// same entry the OG cards and recaps read. Writers bust it with
+// revalidateTag(`league-<id>`, { expire: 0 }); see that file for why not 'max'.
 
 // The record book and standings narrowed to an era and/or one side of the
 // season (?era=, ?years=, ?scope=). Built on demand from the same snapshot
 // and cached per filter under the league's tag, so a sync busts these along
 // with the full bundle.
-function getFilteredBundle(leagueId: string, filter: ExportFilter): Promise<ExportBundle> {
+function getFilteredBundle(leagueId: string, filter: ExportFilter): Promise<StampedBundle> {
   const fkey = exportFilterKey(filter)
   if (process.env.NODE_ENV !== 'production') {
     const cacheKey = `${leagueId}|filtered|${fkey}`
-    const inflight = devBundleGet(cacheKey)
-    if (inflight) return inflight
-    const fresh = exportFiltered(leagueId, filter)
-    devBundleSet(cacheKey, fresh)
-    return fresh
+    let p = devBundleGet(cacheKey)
+    if (!p) {
+      p = exportFiltered(leagueId, filter)
+      devBundleSet(cacheKey, p)
+    }
+    return p.then((bundle) => ({ builtAt: Date.now(), bundle }))
   }
-  const key = `${BUNDLE_VERSION_TAG}|${leagueId}|f|${fkey}`
-  const inflight = bundleInFlight.get(key)
-  if (inflight) return inflight
-  const build = unstable_cache(
-    async () => exportFiltered(leagueId, filter),
-    ['pams-bundle-filtered', BUNDLE_VERSION_TAG, leagueId, fkey],
-    { tags: [`league-${leagueId}`], revalidate: 3600 }
-  )()
-  bundleInFlight.set(key, build)
-  const release = () => {
-    if (bundleInFlight.get(key) === build) bundleInFlight.delete(key)
-  }
-  build.then(release, release)
-  return build
+  return singleFlight(`${BUNDLE_VERSION}|${leagueId}|f|${fkey}`, () =>
+    unstable_cache(
+      async (): Promise<StampedBundle> => {
+        const bundle = await exportFiltered(leagueId, filter)
+        return { builtAt: Date.now(), bundle }
+      },
+      ['pams-bundle-filtered', BUNDLE_VERSION, leagueId, fkey],
+      { tags: [`league-${leagueId}`], revalidate: BUNDLE_TTL_S }
+    )()
+  )
 }
 
 function isFilterableFile(file: string): boolean {
@@ -1368,9 +1305,9 @@ export async function GET(
   // An era / regular-season / playoffs view of the record book and
   // standings files. Anything else ignores the query and gets the full bundle.
   const filter = isFilterableFile(resolved.file) ? parseExportFilter(req.nextUrl.searchParams) : null
-  const [dataLockReason, bundle] = await Promise.all([
+  const [dataLockReason, { builtAt, bundle }] = await Promise.all([
     lockReasonPromise,
-    filter ? getFilteredBundle(meta.id, filter) : getBundle(meta.id, meta.slug),
+    filter ? getFilteredBundle(meta.id, filter) : getStampedLeagueBundle(meta.id, meta.slug),
   ])
   if (classifyLockedPath(resolved.file, dataLockReason) === 'data') {
     return new NextResponse('Locked', { status: 404 })
@@ -1379,17 +1316,26 @@ export async function GET(
   if (value === undefined) {
     return new NextResponse('Data not found', { status: 404 })
   }
+  // Data files don't vary by viewer, so Vercel's CDN keeps them and repeat
+  // fetches never reach this function. Every one of them used to: each
+  // request pulled the league's whole bundle out of the data cache and
+  // JSON-parsed all of it to hand back one file, and crawlers walking every
+  // almanac page did that for every file on every page. The Hobby account
+  // ran out of CPU on 2026-11-19 with this route uncached.
+  //
+  // The CDN copy lives no longer than the bundle it came from, so the
+  // almanac is never staler than the bundle TTL already allowed. A stale
+  // bundle (past its TTL, rebuilding in the background) isn't CDN-cached.
+  // Writes reach the CDN through the tag: revalidateTag(`league-<id>`)
+  // purges CDN entries carrying it as well as the data cache.
+  // Lock and publish state ride along too: unpublishing busts the tag; a
+  // trial lapsing doesn't, and shows within the bundle's remaining life.
+  const cdnLife = Math.floor((builtAt + BUNDLE_TTL_S * 1000 - Date.now()) / 1000)
   return NextResponse.json(value, {
-    // Data files: browser caches briefly so a single page load can fetch many
-    // JSONs without repeating work, but we keep Vercel's CDN OUT of the loop
-    // because `revalidateTag('league-<id>')` only busts the in-memory
-    // `unstable_cache` entry — it does NOT purge an edge-cached response.
-    // Without that purge, settings changes / syncs took up to s-maxage to
-    // show up on the public almanac even after the server bundle rebuilt.
     headers: {
       'Cache-Control': 'public, max-age=60, must-revalidate',
-      'CDN-Cache-Control': 'no-store',
-      'Vercel-CDN-Cache-Control': 'no-store',
+      'Vercel-CDN-Cache-Control': cdnLife >= 60 ? `max-age=${cdnLife}` : 'no-store',
+      'Vercel-Cache-Tag': `league-${meta.id}`,
     },
   })
 }

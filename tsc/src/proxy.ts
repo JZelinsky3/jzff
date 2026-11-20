@@ -62,6 +62,10 @@ export const config = {
     // /login, so search engines saw the login page instead of the file.
     // `webmanifest` keeps the PWA manifest installable — browsers fetch it
     // credential-less, and a /login bounce breaks home-screen install.
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|xml|txt|html|webmanifest)$).*)',
+    // `json` covers the almanac's data/*.json, /data/ and the demo trees, all
+    // public. Proxy runs before Vercel's CDN, so without this every cached
+    // data file still cost a function call for the session lookup. The one
+    // private .json (/manager/<slug>/data/) checks the user in its own handler.
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|xml|txt|html|webmanifest|json)$).*)',
   ],
 }

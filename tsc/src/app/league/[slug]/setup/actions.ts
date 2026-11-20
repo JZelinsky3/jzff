@@ -10,7 +10,7 @@ import { devCacheBust } from '@/lib/devCache'
 type Result = { ok: false; error: string } | { ok: true }
 
 function bustExportCache(leagueId: string): void {
-  revalidateTag(`league-${leagueId}`, 'max')
+  revalidateTag(`league-${leagueId}`, { expire: 0 })
   devCacheBust(leagueId)
 }
 

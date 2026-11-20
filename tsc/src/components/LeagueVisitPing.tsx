@@ -7,7 +7,7 @@
 
 import { useParams, usePathname } from 'next/navigation'
 import { useEffect } from 'react'
-import { LEAGUE_VISIT_KEY } from '@/lib/leagueVisit'
+import { LEAGUE_VISIT_KEY, onFirstHumanInput } from '@/lib/leagueVisit'
 
 // On a recap edition page the ping also says which edition, and the email's
 // utm tags if the reader came from it (recap_views, migration 0075).
@@ -34,12 +34,16 @@ export function LeagueVisitPing() {
       // as many. Better to not count them.
       return
     }
-    void fetch('/api/visit/league', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slug, vid, recap: recapContext(pathname, year, week) }),
-      keepalive: true,
-    }).catch(() => {})
+    const recap = recapContext(pathname, year, week)
+    // Waits for a real mouse, touch or key; see onFirstHumanInput.
+    return onFirstHumanInput(() => {
+      void fetch('/api/visit/league', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug, vid, recap }),
+        keepalive: true,
+      }).catch(() => {})
+    })
   }, [slug, pathname, year, week])
 
   return null

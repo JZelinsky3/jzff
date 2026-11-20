@@ -105,7 +105,7 @@ export async function setLiveSeason(
     if (setErr) return { ok: false, error: setErr.message }
   }
 
-  revalidateTag(`league-${league.id}`, 'max')
+  revalidateTag(`league-${league.id}`, { expire: 0 })
   revalidatePath(`/league/${league.slug}/live`)
   return { ok: true }
 }
@@ -222,7 +222,7 @@ export async function setGotw(
     .eq('id', parsed.data.seasonId)
   if (error) return { ok: false, error: error.message }
 
-  revalidateTag(`league-${league.id}`, 'max')
+  revalidateTag(`league-${league.id}`, { expire: 0 })
   revalidatePath(`/league/${league.slug}/live`)
   return { ok: true }
 }
@@ -286,7 +286,7 @@ export async function saveCommishPower(
     .eq('id', parsed.data.seasonId)
   if (error) return { ok: false, error: error.message }
 
-  revalidateTag(`league-${league.id}`, 'max')
+  revalidateTag(`league-${league.id}`, { expire: 0 })
   revalidatePath(`/league/${league.slug}/live`)
   return { ok: true }
 }

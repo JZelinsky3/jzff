@@ -231,7 +231,7 @@ export async function POST(
     }
 
     // Bust both caches so the static site reflects fresh data immediately.
-    revalidateTag(`league-${league.id}`, 'max')  // prod: unstable_cache tag
+    revalidateTag(`league-${league.id}`, { expire: 0 })  // prod: unstable_cache tag
     devCacheBust(league.id)                       // dev: in-memory bundle cache
 
     // Surface partial failures so the UI can show which platform broke. The

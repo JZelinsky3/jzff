@@ -153,7 +153,7 @@ export async function PATCH(
     .eq('id', body.tradeId)
   if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 })
 
-  revalidateTag(`league-${id}`, 'max')
+  revalidateTag(`league-${id}`, { expire: 0 })
   devCacheBust(id)
   return NextResponse.json({ ok: true, summary })
 }

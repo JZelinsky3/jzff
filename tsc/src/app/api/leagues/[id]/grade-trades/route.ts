@@ -92,7 +92,7 @@ export async function POST(
           seasonYear: body.seasonYear ?? null,
           force: body.force ?? false,
         })
-    revalidateTag(`league-${id}`, 'max')
+    revalidateTag(`league-${id}`, { expire: 0 })
     devCacheBust(id)
     return NextResponse.json(result)
   } catch (err) {

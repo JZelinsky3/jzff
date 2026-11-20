@@ -99,7 +99,7 @@ export async function updateLeagueSettings(_prev: Result | null, formData: FormD
     .eq('id', league.id)
   if (error) return { ok: false, error: error.message }
 
-  revalidateTag(`league-${league.id}`, 'max')
+  revalidateTag(`league-${league.id}`, { expire: 0 })
   // Old slug path may have been cached at the routing layer; revalidate both.
   revalidatePath(`/league/${league.slug}`)
   revalidatePath(`/league/${requestedSlug}`)
