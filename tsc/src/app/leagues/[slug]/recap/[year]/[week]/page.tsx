@@ -922,7 +922,7 @@ export default async function RecapPage({
               <div className={styles.couponTag}>Your league</div>
               <h2 className={styles.couponTitle}>A paper like this, every Tuesday</h2>
               <p className={styles.couponText}>
-                {league.name} is a sample league. Bring yours over and its own paper comes out every Tuesday morning,
+                {league.name}{' '}is a sample league. Bring yours over and its own paper comes out every Tuesday morning,
                 written from your league&apos;s whole history.
               </p>
               <Link className={styles.viewLeague} href="/dashboard/new/?utm_source=recap&utm_medium=demo&utm_campaign=new-league">

@@ -76,7 +76,7 @@ function splitName(name: string): { head: string; tail: string } {
   return { head: parts.slice(0, -1).join(' '), tail: parts[parts.length - 1] }
 }
 
-function BindingPreview({ draft }: { draft: ArchiveDraft }) {
+export function BindingPreview({ draft }: { draft: ArchiveDraft }) {
   const name = draft.name.trim()
   const monogram = (draft.abbreviation.trim() || initials(name)) || '§'
   const slugOk = draft.slugStatus === 'available'

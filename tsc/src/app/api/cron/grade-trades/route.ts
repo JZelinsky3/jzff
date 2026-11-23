@@ -30,8 +30,11 @@
 // don't consume Groq quota for a page they can't see.
 //
 // Budgets: Groq free tier is paced at ~5s/call inside gradeTrade's batch
-// loop; MAX_GRADES + MAX_REVISITS keep the whole run safely inside
-// maxDuration. A backlog simply drains across consecutive days.
+// loop. The caps alone do NOT fit maxDuration: a full queue of 25 grades +
+// 15 revisits, each up to three Groq calls, ran past 300s and 504'd on
+// 2026-11-23 after the firewall had blocked three days of runs. So the run
+// also stops STARTING trades after START_BUDGET_MS and answers 200 with
+// {"done": false, "nextOffset": N}; the workflow calls it back until done.
 //
 // ── Freshness, which this job is unusually strict about ───────────────────
 // A grade is permanent public prose quoting a rank, a market value and an
@@ -69,6 +72,10 @@ const PER_CALL_DELAY_MS = 5000
 // Rank pass: newest trades first. Every graded-season trade is cheap to
 // re-check (no LLM, stats cached per week), so the cap is generous.
 const MAX_RANK_TRADES = 400
+// Stop starting new grades/revisits after this much wall clock. The rest of
+// maxDuration covers the one in flight (up to three Groq calls, each with 429
+// retries) plus the rank pass.
+const START_BUDGET_MS = 180_000
 
 type TradeRow = { id: string; league_id: string }
 
@@ -126,6 +133,7 @@ async function playerValuesAgeMs(
 }
 
 export async function GET(req: Request) {
+  const startedAt = Date.now()
   const secret = process.env.CRON_SECRET
   if (!secret) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
@@ -168,6 +176,13 @@ export async function GET(req: Request) {
   }
   const warnings: string[] = []
 
+  // `offset` is only a pass counter. The queue is re-read every pass (graded
+  // trades leave it), so there is nothing to page through. A continuation
+  // pass still paces its first Groq call behind the previous pass's last.
+  const pass = Number(params.get('offset')) || 0
+  const continuing = pass > 0
+  let cutShort = false
+
   // ── Fresh trades → initial grades ─────────────────────────────────────
   // Every ungraded trade from FIRST_GRADED_SEASON on, newest first.
   //
@@ -202,7 +217,8 @@ export async function GET(req: Request) {
 
   let graded = 0
   for (let i = 0; i < toGrade.length; i++) {
-    if (i > 0) await new Promise((r) => setTimeout(r, PER_CALL_DELAY_MS))
+    if (Date.now() - startedAt > START_BUDGET_MS) { cutShort = true; break }
+    if (i > 0 || continuing) await new Promise((r) => setTimeout(r, PER_CALL_DELAY_MS))
     const r = await gradeTrade(toGrade[i].id)
     if (r.graded_sides > 0) graded += 1
     warnings.push(...r.warnings)
@@ -234,21 +250,33 @@ export async function GET(req: Request) {
 
   let revisited = 0
   for (let i = 0; i < toRevisit.length; i++) {
-    if (i > 0 || graded > 0) await new Promise((r) => setTimeout(r, PER_CALL_DELAY_MS))
+    if (Date.now() - startedAt > START_BUDGET_MS) { cutShort = true; break }
+    if (i > 0 || graded > 0 || continuing) await new Promise((r) => setTimeout(r, PER_CALL_DELAY_MS))
     const r = await revisitTrade(toRevisit[i].id)
     if (r.graded_sides > 0) revisited += 1
     warnings.push(...r.warnings)
   }
 
+  // Only ask to be called back if this pass moved the queue. A pass that hit
+  // the budget without landing a single grade (every provider down, say)
+  // would just repeat itself, so it ends the run and the next one retries.
+  const more = cutShort && graded + revisited > 0
+
   // ── Rank chips on every recent trade ──────────────────────────────────
-  const ranksStamped = await stampTradeRanks(db, await loadRankTrades(db, { limit: MAX_RANK_TRADES }, warnings), warnings)
+  // Once per run, on the last pass, after every grade it will write.
+  const ranksStamped = more
+    ? 0
+    : await stampTradeRanks(db, await loadRankTrades(db, { limit: MAX_RANK_TRADES }, warnings), warnings)
 
   return NextResponse.json({
+    done: !more,
+    nextOffset: more ? pass + 1 : null,
     graded,
     gradeCandidates: fresh.eligible.length,
     revisited,
     revisitCandidates: stale.eligible.length,
     ranksStamped,
+    elapsedMs: Date.now() - startedAt,
     warnings,
   })
 }
