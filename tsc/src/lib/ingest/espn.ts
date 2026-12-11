@@ -22,6 +22,7 @@ import {
   flattenSchedule,
   teamDisplayName,
   memberDisplayName,
+  teamLogo,
   deriveChampions,
   periodWeeksOf,
   scoringFromEspn,
@@ -38,6 +39,7 @@ import {
 } from '@/lib/platforms/espn'
 import { resolveStages, intersectRange, type IngestStages, type IngestYearRange } from './stages'
 import { manualLocks, manualLockWarning, headlinePatch } from './manualLocks'
+import { mirrorUploadedLogos } from './espnLogos'
 import { mergeSeasonSettings } from './seasonSettings'
 import { autoStartLiveSeason } from './autoStartSeason'
 import { checkSeasonIdentity, identityWarning } from './identityGuard'
@@ -202,6 +204,17 @@ export async function ingestEspnSource(
     else result.warnings.push(`Season ${f.year}: ${f.error}`)
   }
 
+  // Logos a manager uploaded on ESPN only load for a logged-in viewer. With the
+  // league's login saved, keep our own copy of each; otherwise teamLogo() drops
+  // them and the default avatar shows. See ./espnLogos.ts.
+  const uploadedLogos = await mirrorUploadedLogos(
+    [...seasonPayloads.values()].flatMap((lg) => (lg.teams ?? []).map((t) => t.logo)),
+    auth,
+    result.warnings,
+  )
+  const logoOf = (t: EspnTeam): string | null =>
+    teamLogo(t) ?? (t.logo ? uploadedLogos.get(t.logo) ?? null : null)
+
   // Manager identity is the ESPN member SWID — stable across seasons. Build the
   // union across the range. Team-level fields (team_name, avatar) come from the
   // most recent season the member appeared in (loop is ascending).
@@ -238,7 +251,7 @@ export async function ingestEspnSource(
           swid: ownerSwid,
           display: m ? memberDisplayName(m) : teamDisplayName(t),
           team_name: teamDisplayName(t),
-          avatar: t.logo ?? null,
+          avatar: logoOf(t),
         })
       }
     }
@@ -282,6 +295,7 @@ export async function ingestEspnSource(
         result,
         stages,
         allowIdentityReplace,
+        logoOf,
       })
       result.seasonsIngested++
     } catch (err) {
@@ -307,8 +321,9 @@ async function ingestSeason(args: {
   result: IngestResult
   stages: Required<IngestStages>
   allowIdentityReplace: boolean
+  logoOf: (t: EspnTeam) => string | null
 }): Promise<void> {
-  const { db, archiveLeagueId, sourceExternalId, year, lg, managerIdBySwid, auth, result, stages, allowIdentityReplace } = args
+  const { db, archiveLeagueId, sourceExternalId, year, lg, managerIdBySwid, auth, result, stages, allowIdentityReplace, logoOf } = args
 
   // team_id → SWID (this season only — ESPN recycles team_ids across years).
   // Some old seasons return teams whose owners[0] points at a SWID that was
@@ -322,7 +337,7 @@ async function ingestSeason(args: {
   for (const t of lg.teams ?? []) {
     teamMap.set(t.id, t)
     teamToName.set(t.id, teamDisplayName(t))
-    teamToAvatar.set(t.id, t.logo ?? null)
+    teamToAvatar.set(t.id, logoOf(t))
     const resolved = (t.owners ?? []).find((swid) => swid && managerIdBySwid.has(swid))
       ?? t.owners?.[0]
     if (resolved) teamToSwid.set(t.id, resolved)

@@ -543,6 +543,16 @@ export async function fetchPlayers(
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
 // Modern API uses `team.name`; older seasons split into `location` + `nickname`.
+// A team logo we can actually show. Logos a manager uploaded themselves live
+// on mystique-api.fantasy.espn.com, which answers 401 without an ESPN login,
+// so they render as broken images. Drop them and let the default avatar show.
+export function teamLogo(team: EspnTeam): string | null {
+  const url = team.logo?.trim()
+  if (!url) return null
+  if (/^https?:\/\/mystique-api\.fantasy\.espn\.com\//i.test(url)) return null
+  return url
+}
+
 export function teamDisplayName(team: EspnTeam): string {
   if (team.name && team.name.trim()) return team.name.trim()
   const composed = [team.location, team.nickname].filter(Boolean).join(' ').trim()

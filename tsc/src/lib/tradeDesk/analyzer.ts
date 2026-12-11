@@ -29,6 +29,7 @@ import {
   fetchTeams as espnFetchTeams,
   fetchWeekRoster as espnFetchWeekRoster,
   positionFromId as espnPositionFromId,
+  teamLogo as espnTeamLogo,
   type EspnAuth,
   type EspnLeague,
   type EspnTeam,
@@ -459,7 +460,7 @@ function espnTeamDisplay(t: EspnTeam, members: EspnMember[]): { teamName: string
   const ownerName = member
     ? [member.firstName, member.lastName].filter(Boolean).join(' ').trim() || member.displayName?.trim() || teamName
     : teamName
-  return { teamName, ownerName, ownerId: ownerSwid || `team:${t.id}`, avatar: t.logo ?? null }
+  return { teamName, ownerName, ownerId: ownerSwid || `team:${t.id}`, avatar: espnTeamLogo(t) }
 }
 
 async function loadEspn(header: LeagueHeader): Promise<LoadResult> {

@@ -12,6 +12,7 @@ import {
   fetchTeams as fetchEspnTeams,
   memberDisplayName as espnMemberName,
   teamDisplayName as espnTeamName,
+  teamLogo as espnTeamLogo,
   type EspnMember,
   type EspnAuth,
 } from '@/lib/platforms/espn'
@@ -94,7 +95,7 @@ export async function fetchEspnMembers(
           externalId: ownerSwid,
           displayName: m ? espnMemberName(m) : espnTeamName(t),
           teamName: espnTeamName(t),
-          avatarUrl: t.logo ?? null,
+          avatarUrl: espnTeamLogo(t),
         })
       }
     }
