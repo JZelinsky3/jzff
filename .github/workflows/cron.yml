@@ -59,6 +59,24 @@
 # Each endpoint checks `Authorization: Bearer $CRON_SECRET` and fails closed,
 # so a missing secret shows up as 401 rather than an open endpoint.
 #
+# ── WHAT RUNS WHERE (2026-12-21) ─────────────────────────────────────────
+# Vercel's Hobby plan allows 4 hours of Fluid Active CPU a month. The site
+# was paused for going over it on 2026-11-19 (145%) and again on 2026-12-21
+# (148%). Human traffic is about ten people a day; the CPU went on jobs
+# like these. So:
+#
+#   * The two jobs that walk every live league, the weekly refresh and the
+#     trade sweep, run HERE, on GitHub's machine, as `local:` steps
+#     (tsc/scripts/cron/run.mjs, same code as the Vercel routes). Vercel only
+#     gets a tiny /api/cron/bust/ call for the leagues that changed.
+#   * The Tuesday-afternoon and Wednesday refreshes are `local:refresh-backup`:
+#     they only redo leagues this week's pass missed, plus leagues whose
+#     recap is held waiting on scores. When Tuesday morning worked, they do
+#     nothing.
+#   * The social publisher is no longer scheduled here at all. Supabase
+#     pg_cron checks the queue every hour and calls Vercel only when a post
+#     or a puzzle answer is actually due (migration 0108).
+#
 # Times are UTC. GitHub may delay a run when the platform is busy, which is
 # fine for all of these: every one is idempotent and simply picks up whatever
 # is still outstanding on its next pass.
@@ -129,13 +147,14 @@ on:
     # posts and email the list for vetoes. Must stay on a Friday or Saturday:
     # the Drop Regret post captures that week's drops when it is planned.
     - cron: '0 13 * * 6'
-    # Social, hourly from 12:20 to 02:20 UTC (8:20am to 10:20pm ET in summer
-    # time, 7:20am to 9:20pm in winter): send whatever is due. Posts are
-    # slotted on the hour between 8am and 8pm ET, so each lands at about :20
-    # past and later runs catch up if GitHub starts late. The evening hours
-    # past midnight UTC are for the 7pm and 8pm ET posts. Sends nothing until
-    # SOCIAL_LIVE=1 in Vercel.
-    - cron: '20 0-2,12-23 * * *'
+    # League cleanup, Monday 10:37 UTC (~5:37am ET): deletes leagues whose
+    # owner's plan ended 30+ days ago, and never-published leagues untouched
+    # for 60 days. Sleeper and ESPN only. Rules: tsc/src/lib/leagueRetention.ts.
+    - cron: '37 10 * * 1'
+    # Social publishing is NOT scheduled here any more. It ran hourly from
+    # here AND hourly from Supabase pg_cron, 39 Vercel calls a day for about
+    # four posts. pg_cron (migration 0108) now calls Vercel only when
+    # something is due. `social-publish` stays as a manual dispatch option.
   # Lets you run any single job by hand from the Actions tab, which is also
   # how you smoke-test that CRON_SECRET is correct without waiting a day.
   workflow_dispatch:
@@ -160,10 +179,13 @@ on:
           - social-plan
           - social-publish
           - cup-draw
+          - cleanup
+          - cleanup-dry-run
 
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     # Every run that touches the weekly refresh or the recaps shares one
     # group, so a late scheduled run and a hand-dispatched one queue behind
     # each other instead of ingesting the same leagues at the same time.
@@ -180,15 +202,17 @@ jobs:
         run: |
           # Order within each list is the execution order. Do not reshuffle
           # these without reading the ORDER IS THE POINT note at the top.
-          daily_chain='refresh-sleeper-players refresh-player-values refresh-draft-ranks sync-trades grade-trades'
-          trade_sweep='sync-trades grade-trades'
+          # `local:` steps run on this machine (tsc/scripts/cron/run.mjs),
+          # everything else is a call to the Vercel endpoint of that name.
+          daily_chain='refresh-sleeper-players refresh-player-values refresh-draft-ranks local:sync-trades grade-trades'
+          trade_sweep='local:sync-trades grade-trades'
 
           case "$SCHEDULE" in
             '0 9 * * *')   paths="$daily_chain" ;;
             '0 23 * * *')  paths="$trade_sweep" ;;
-            '7 12 * * 2')  paths='refresh recaps' ;;
-            '47 16 * * 2') paths='refresh recaps' ;;
-            '23 15 * * 3') paths='refresh recaps cup-draw' ;;
+            '7 12 * * 2')  paths='local:refresh recaps' ;;
+            '47 16 * * 2') paths='local:refresh-backup recaps' ;;
+            '23 15 * * 3') paths='local:refresh-backup recaps cup-draw' ;;
             '7 13 * * 3')  paths='cup-draw' ;;
             # The 2026 week 6 report skipped its Thursday (held for changes)
             # and went out Friday 2026-10-23 at 9am ET from a one-off Supabase
@@ -196,13 +220,17 @@ jobs:
             '17 14 * * 4') paths='reports cup-draw' ;;
             '41 18 * * 4') paths='reports' ;;
             '0 13 * * 6')  paths='social-plan' ;;
-            '20 0-2,12-23 * * *') paths='social-publish' ;;
+            '37 10 * * 1') paths='local:cleanup' ;;
             *)
               # Manual dispatch.
               case "$MANUAL" in
                 daily-chain) paths="$daily_chain" ;;
                 trade-sweep) paths="$trade_sweep" ;;
-                weekly-recap) paths='refresh recaps' ;;
+                weekly-recap) paths='local:refresh recaps' ;;
+                refresh)      paths='local:refresh' ;;
+                sync-trades)  paths='local:sync-trades' ;;
+                cleanup)      paths='local:cleanup' ;;
+                cleanup-dry-run) paths='local:cleanup-dry-run' ;;
                 *)           paths="$MANUAL" ;;
               esac
               ;;
@@ -219,12 +247,37 @@ jobs:
           fi
 
           echo "paths=$paths" >> "$GITHUB_OUTPUT"
+          case " $paths" in *' local:'*) echo "local=true" >> "$GITHUB_OUTPUT" ;; esac
           echo "Running in order: $paths"
+
+      # Only for runs with a `local:` step: the code and its packages.
+      - name: Check out the site code
+        if: steps.pick.outputs.local == 'true'
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: tsc
+      - name: Set up Node
+        if: steps.pick.outputs.local == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tsc/package-lock.json
+      - name: Install packages
+        if: steps.pick.outputs.local == 'true'
+        working-directory: tsc
+        run: npm ci --no-audit --no-fund
 
       - name: Call endpoints
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           SITE_URL: ${{ vars.SITE_URL || 'https://thesundaychronicle.app' }}
+          # Only the `local:` steps use these (tsc/scripts/cron/run.mjs).
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          LIFETIME_USER_IDS: ${{ secrets.LIFETIME_USER_IDS }}
+          YAHOO_CLIENT_ID: ${{ secrets.YAHOO_CLIENT_ID }}
+          YAHOO_CLIENT_SECRET: ${{ secrets.YAHOO_CLIENT_SECRET }}
         run: |
           if [ -z "$CRON_SECRET" ]; then
             echo "::error::CRON_SECRET is not set. Add it under Settings > Secrets and variables > Actions."
@@ -241,6 +294,26 @@ jobs:
 
           for p in ${{ steps.pick.outputs.paths }}; do
             echo "::group::$p"
+
+            # Runs on this machine, not Vercel. See WHAT RUNS WHERE above.
+            if [ "${p#local:}" != "$p" ]; then
+              case "${p#local:}" in
+                refresh)        args='refresh' ;;
+                refresh-backup) args='refresh --backup' ;;
+                sync-trades)    args='sync-trades' ;;
+                cleanup)        args='cleanup' ;;
+                cleanup-dry-run) args='cleanup --dry-run' ;;
+                *) echo "::endgroup::"; echo "::error::unknown local step $p"; exit 1 ;;
+              esac
+              if ! (cd tsc && node scripts/cron/run.mjs $args); then
+                echo "::endgroup::"
+                echo "::error::$p failed - aborting the rest of the chain"
+                exit 1
+              fi
+              echo "::endgroup::"
+              continue
+            fi
+
             offset=""
             pass=0
 

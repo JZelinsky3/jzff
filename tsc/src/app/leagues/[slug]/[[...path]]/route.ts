@@ -18,6 +18,7 @@ import path from 'path'
 import { unstable_cache } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
+import { hasSupabaseAuthCookie } from '@/lib/supabase/authCookie'
 import {
   exportFiltered,
   exportFilterKey,
@@ -1209,16 +1210,19 @@ export async function GET(
     // the visitor CTA group. Because this depends on the request's auth
     // cookie, we drop CDN caching for HTML responses (data/*.json stay
     // CDN-cached since they don't vary by user).
-    const supabase = await createClient()
+    // Bots and signed-out readers carry no login cookie, so there is no
+    // user to look up: skip the Supabase client for them (CPU, see
+    // lib/supabase/authCookie).
+    const supabase = hasSupabaseAuthCookie(req.cookies.getAll()) ? await createClient() : null
     const [lockReason, { data: { user } }] = await Promise.all([
       lockReasonPromise,
-      supabase.auth.getUser(),
+      supabase ? supabase.auth.getUser() : Promise.resolve({ data: { user: null } }),
     ])
     const pageLocked = classifyLockedPath(file, lockReason) === 'page'
     const isCommish = !!user && !!meta.owner_id && user.id === meta.owner_id
     const isSignedIn = !!user
     let isBookmarked = false
-    if (isSignedIn && !isCommish) {
+    if (supabase && isSignedIn && !isCommish) {
       const { data: bm } = await supabase
         .from('league_bookmarks')
         .select('league_id')

@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { hasSupabaseAuthCookie } from '@/lib/supabase/authCookie'
 
 // Exact-match public paths (the parent landing/auth pages + standalone
 // public sections). Trailing slashes are stripped by the normalization
@@ -78,6 +79,12 @@ const PUBLIC_PREFIXES = ['/leagues/', '/pams-template/', '/demo/', '/demo-m/', '
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request })
 
+  // No login cookie means no session to find or refresh: skip the Supabase
+  // client for bots and signed-out readers. The gate below still applies.
+  if (!hasSupabaseAuthCookie(request.cookies.getAll())) {
+    return gate(request, null, response)
+  }
+
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -103,6 +110,10 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
+  return gate(request, user, response)
+}
+
+function gate(request: NextRequest, user: unknown, response: NextResponse): NextResponse {
   // Normalize: trailingSlash:true in next.config means most paths have a
   // trailing slash. Strip it (except for root) so PUBLIC_PATHS comparisons
   // like `/login` still match a request to `/login/`.

@@ -24,7 +24,7 @@ import { devBundleGet, devBundleSet } from '@/lib/devCache'
 // Bundle schema version. Bump this when the bundle shape changes in a
 // way that the templates need to see immediately — adding a new field,
 // renaming an existing one, etc. Bumping forces unstable_cache to
-// recompute on the next request instead of waiting out the 1h TTL.
+// recompute on the next request instead of waiting out the TTL.
 //
 // v81: current_form.json stopped counting half-played weeks, so every
 // league that synced mid-week is holding a Form Sheet full of phantom
@@ -45,7 +45,16 @@ export const BUNDLE_VERSION = 'v85'
 // How long a built bundle is trusted before the next read rebuilds it.
 // Writers bust the tag sooner; this covers what changes with the clock
 // (the NFL week, live-season windows).
-export const BUNDLE_TTL_S = 3600
+//
+// 24 hours, not 1. Every data write busts the tag (syncs, the weekly
+// refresh, the trade sweep when it finds a new trade, settings edits), so the
+// TTL only matters for the clock, and the Tuesday refresh busts every live
+// league when the week turns over anyway. At 1 hour, any visit to a league
+// more than an hour after the last one, bots included, rebuilt that league's
+// whole history, a big CPU cost on the Hobby plan that paused the site on
+// 2026-11-19 and 2026-12-21. The almanac's CDN copies of data
+// files live as long as the bundle does, so they now last a day too.
+export const BUNDLE_TTL_S = 24 * 3600
 
 export type StampedBundle = { builtAt: number; bundle: ExportBundle }
 
