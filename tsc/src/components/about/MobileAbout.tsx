@@ -48,9 +48,10 @@ export function MobileAbout({ signedIn }: { signedIn: boolean }) {
         required.
       </Faq>
       <Faq q="What happens if I cancel?">
-        Your leagues stay in good standing for 6 months after cancellation.
+        Your leagues stay in good standing for 30 days after cancellation.
         After that, without a new subscription, they&apos;re permanently
         deleted (we&apos;ll show you the exact date on your dashboard).
+        Syncing a league again later only takes a few minutes.
       </Faq>
 
       <div className="mpg-section-head">§ 03 · The team</div>

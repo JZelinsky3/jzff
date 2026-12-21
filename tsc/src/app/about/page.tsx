@@ -372,9 +372,10 @@ export default async function AboutPage() {
           <div className="abt-letter">
             <div className="abt-letter-q">What happens if I cancel?</div>
             <p>
-              Your leagues stay in good standing for 6 months in case you come
+              Your leagues stay in good standing for 30 days in case you come
               back. After that they&apos;re permanently deleted, and your
-              dashboard shows the exact date well in advance.
+              dashboard shows the exact date. Coming back later? Syncing a
+              league again only takes a few minutes.
             </p>
           </div>
           <div className="abt-letter">

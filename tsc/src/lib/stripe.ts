@@ -7,6 +7,7 @@
 import Stripe from 'stripe'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { hasCompGrant } from '@/lib/siteAdmin'
+import { LAPSED_GRACE_DAYS, RESYNCABLE_PLATFORMS } from '@/lib/leagueRetention'
 
 // ─── SDK singleton ────────────────────────────────────────────────────────
 
@@ -522,13 +523,11 @@ export async function upsertSubscriptionFromStripe(
   if (error) throw new Error(`upsertSubscriptionFromStripe: ${error.message}`)
 
   // Grace-period management: when a subscription transitions to a non-active
-  // state, mark all the user's leagues for deletion 6 months out so they
-  // have time to come back. When it transitions back to active/trialing,
+  // state, mark the user's leagues for deletion LAPSED_GRACE_DAYS out (see
+  // lib/leagueRetention). When it transitions back to active/trialing,
   // clear the grace flag. Idempotent — re-running on the same state is safe.
   await syncLeagueGracePeriodForUser(userId, sub.status)
 }
-
-const SUBSCRIPTION_GRACE_MONTHS = 6
 
 async function syncLeagueGracePeriodForUser(userId: string, status: string): Promise<void> {
   const db = createAdminClient()
@@ -547,12 +546,15 @@ async function syncLeagueGracePeriodForUser(userId: string, status: string): Pro
   // etc). Set grace period on leagues that don't already have one. Don't
   // overwrite existing grace dates so we don't keep pushing the deletion
   // out every time a subscription event fires.
-  const ends = new Date()
-  ends.setMonth(ends.getMonth() + SUBSCRIPTION_GRACE_MONTHS)
+  //
+  // Only re-syncable platforms get a date: an NFL.com or Yahoo league could
+  // never be imported again, so those are kept (lib/leagueRetention).
+  const ends = new Date(Date.now() + LAPSED_GRACE_DAYS * 86_400_000)
   await db
     .from('leagues')
     .update({ grace_period_ends_at: ends.toISOString() })
     .eq('owner_id', userId)
+    .in('platform', [...RESYNCABLE_PLATFORMS])
     .is('grace_period_ends_at', null)
 }
 

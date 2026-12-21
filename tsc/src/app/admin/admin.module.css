@@ -189,6 +189,7 @@ a.attnRow:hover .attnTitle { color: var(--gold); }
 .attnIcon[data-tone='rust'] { color: var(--a-rust); background: rgba(217, 130, 95, .1); }
 .attnIcon[data-tone='gold'] { color: var(--gold); background: rgba(232, 200, 137, .08); }
 .attnIcon[data-tone='steel'] { color: var(--a-steel); background: rgba(143, 179, 214, .08); }
+.attnIcon[data-tone='ok'] { color: var(--a-ok); background: rgba(122, 199, 149, .1); }
 .attnBody { min-width: 0; }
 .attnTitle { display: block; font-size: .88rem; color: var(--cream); }
 .attnDetail { display: block; font-size: .72rem; color: var(--cream-mute); margin-top: .08rem; overflow-wrap: anywhere; }
@@ -204,6 +205,7 @@ a.attnRow:hover .attnTitle { color: var(--gold); }
 .attnWord[data-tone='rust'] { color: var(--a-rust); border-color: rgba(217, 130, 95, .45); }
 .attnWord[data-tone='gold'] { color: var(--gold); border-color: rgba(232, 200, 137, .4); }
 .attnWord[data-tone='steel'] { color: var(--a-steel); border-color: rgba(143, 179, 214, .4); }
+.attnWord[data-tone='ok'] { color: var(--a-ok); border-color: rgba(122, 199, 149, .45); }
 .quiet { margin: 0; padding: .4rem 0 .2rem; font-family: var(--serif); font-style: italic; color: var(--cream-soft); }
 
 /* ── Accounts ledger ── */

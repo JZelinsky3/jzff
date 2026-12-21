@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // Wipe leagues whose grace_period_ends_at has passed.
 //
-// Run manually whenever you want to reap (no cron yet):
+// SUPERSEDED 2026-12-21: the weekly GitHub job does this now, with the rules
+// in src/lib/leagueRetention.ts (it also skips NFL.com and Yahoo leagues,
+// which can't be re-synced, and paying/comp/own owners; this script doesn't):
+//   node scripts/cron/run.mjs cleanup --dry-run --list
+//
+// Run manually whenever you want to reap:
 //   cd ~/Desktop/jzff/tsc
 //   node scripts/wipe-expired-leagues.mjs
 //

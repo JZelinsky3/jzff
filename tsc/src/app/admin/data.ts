@@ -67,7 +67,8 @@ export type LeagueItem = {
 // `own`: Joey's own league, on its own full-width tile under the site's four.
 export type Tile = { label: string; today: number; week: number; strip: number[]; href?: string; note: string; own?: boolean }
 
-export type Attention = { tone: 'rust' | 'gold' | 'steel'; title: string; detail: string; href?: string }
+// 'ok' is good news (a new subscriber or trial), shown right after anything to act on.
+export type Attention = { tone: 'rust' | 'ok' | 'gold' | 'steel'; title: string; detail: string; href?: string }
 
 export type Room = { href: string; name: string; em: string; stat: string; icon: RoomIcon }
 export type RoomIcon = 'return' | 'pulse' | 'social' | 'mail' | 'star' | 'share' | 'cards'
@@ -112,7 +113,7 @@ async function leaguesWithManagers(db: Db): Promise<Set<string>> {
   return ids
 }
 
-type Sub = { user_id: string; tier: Tier; billing_period: BillingPeriod; status: string; current_period_end: string | null; trial_ends_at: string | null; cancel_at_period_end: boolean }
+type Sub = { user_id: string; tier: Tier; billing_period: BillingPeriod; status: string; current_period_end: string | null; trial_ends_at: string | null; cancel_at_period_end: boolean; created_at: string; updated_at: string | null }
 type Comp = { user_id: string; note: string | null; created_at: string; expires_at: string | null }
 
 function subPlan(s: Sub): Plan {
@@ -136,7 +137,7 @@ export async function loadAdmin(): Promise<AdminData> {
   const [profilesRes, leaguesRes, subsRes, compsRes, authRes, hasData, userVisitsRes, leagueVisitsRes, socialRes, failedRes, tokenRes, subscribersRes, reviewsRes, bookmarksRes, nudgeRes] = await Promise.all([
     db.from('profiles').select('id, display_name, member_code, created_at, referral_source, referral_source_other').order('created_at', { ascending: false }),
     db.from('leagues').select('id, name, slug, platform, owner_id, created_at, last_synced_at, published_at, grace_period_ends_at').order('created_at', { ascending: false }),
-    db.from('subscriptions').select('user_id, tier, billing_period, status, current_period_end, trial_ends_at, cancel_at_period_end'),
+    db.from('subscriptions').select('user_id, tier, billing_period, status, current_period_end, trial_ends_at, cancel_at_period_end, created_at, updated_at'),
     db.from('comp_grants').select('user_id, note, created_at, expires_at'),
     db.auth.admin.listUsers({ perPage: 1000 }),
     leaguesWithManagers(db),
@@ -341,9 +342,33 @@ export async function loadAdmin(): Promise<AdminData> {
     if (p.kind === 'pastdue') attention.push({ tone: 'rust', title: 'Payment problem', detail: `${who(m)} · ${p.label} · ${p.status}` })
     if (p.kind === 'comp' && p.until && inDays(p.until) <= 14) attention.push({ tone: 'gold', title: `Comp ends ${fmtDay(p.until)}`, detail: `${who(m)}${p.note ? ` · ${p.note}` : ''} · nobody tells them` })
     if (m.endedComp && now - Date.parse(m.endedComp.ended) < 14 * DAY_MS) attention.push({ tone: 'steel', title: `Comp ended ${fmtDay(m.endedComp.ended)}`, detail: `${who(m)}${m.endedComp.note ? ` · ${m.endedComp.note}` : ''}` })
+    const sub = subByUser.get(m.id)
+    // New in the last week: a trial started or a plan bought.
+    if (sub && (p.kind === 'paying' || p.kind === 'trial') && now - Date.parse(sub.created_at) < 7 * DAY_MS) {
+      attention.push({ tone: 'ok', title: p.kind === 'trial' ? `New trial, ${fmtDay(sub.created_at)}` : `New subscriber, ${fmtDay(sub.created_at)}`, detail: `${who(m)} · ${p.label}` })
+    }
+    // A plan that ended in the last two weeks, once per member, with the day
+    // their leagues go (lib/leagueRetention: 30 days, Sleeper/ESPN only).
+    const endedAt = p.kind === 'canceled' ? sub?.updated_at ?? p.since : null
+    if (p.kind === 'canceled' && endedAt && now - Date.parse(endedAt) < 14 * DAY_MS) {
+      const graces = leagues.filter((l) => l.owner_id === m.id && l.grace_period_ends_at).map((l) => l.grace_period_ends_at as string).sort()
+      attention.push({ tone: 'steel', title: `Plan ended ${fmtDay(endedAt)}`, detail: `${who(m)} · ${p.label}${graces.length ? ` · leagues delete ${fmtDay(graces[0])}` : ''}` })
+    }
   }
-  for (const l of [...withData, ...emptyLeagues]) {
-    if (l.grace) attention.push({ tone: 'rust', title: `Grace period, deletes ${fmtDay(l.grace, { month: 'short', day: 'numeric', year: 'numeric' })}`, detail: `${l.name} · ${l.owner}` })
+  // Leagues deleting within a week, one line per owner. Further out they are
+  // just the "Plan ended" line above, not a row each for months.
+  const deletingByOwner = new Map<string, { names: string[]; when: string }>()
+  for (const l of leagues) {
+    const g = l.grace_period_ends_at
+    if (!g || inDays(g) > 7) continue
+    const cur = deletingByOwner.get(l.owner_id) ?? { names: [], when: g }
+    cur.names.push(l.name)
+    if (g < cur.when) cur.when = g
+    deletingByOwner.set(l.owner_id, cur)
+  }
+  for (const [ownerId, d] of deletingByOwner) {
+    const owner = memberById.get(ownerId)
+    attention.push({ tone: 'gold', title: `${d.names.length === 1 ? 'League deletes' : `${d.names.length} leagues delete`} ${fmtDay(d.when)}`, detail: `${d.names.join(', ')} · ${owner ? who(owner) : 'Unknown'}` })
   }
   for (const l of emptyLeagues) {
     const age = now - Date.parse(l.created)
@@ -354,7 +379,7 @@ export async function loadAdmin(): Promise<AdminData> {
   if (!socialLive()) attention.push({ tone: 'gold', title: 'Social posting is off', detail: 'SOCIAL_LIVE is not 1', href: '/admin/social' })
   const tokenEnds = (tokenRes.data as { expires_at: string | null } | null)?.expires_at
   if (tokenEnds && inDays(tokenEnds) <= 10) attention.push({ tone: 'gold', title: `Threads token expires ${fmtDay(tokenEnds)}`, detail: 'The Saturday plan refreshes it; check it ran', href: '/admin/social' })
-  const order = { rust: 0, gold: 1, steel: 2 }
+  const order = { rust: 0, ok: 1, gold: 2, steel: 3 }
   attention.sort((a, b) => order[a.tone] - order[b.tone])
 
   // ── Rooms ──

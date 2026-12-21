@@ -47,7 +47,8 @@ async function fetchAll<T>(
 }
 
 async function countRows(admin: AdminClient, table: string): Promise<number> {
-  const { count } = await admin.from(table).select('id', { count: 'exact', head: true })
+  // '*', not 'id': weekly_lineups has no id column (0109).
+  const { count } = await admin.from(table).select('*', { count: 'exact', head: true })
   return count ?? 0
 }
 

@@ -297,7 +297,7 @@ async function main() {
   // against a game nobody is playing.
   const lineups = await pageAll(
     `weekly_lineups?select=season_id,manager_id,player_name,position` +
-      `&season_id=in.(${seasonIds.join(',')})&position=in.(${POSITIONS.join(',')})&order=id`,
+      `&season_id=in.(${seasonIds.join(',')})&position=in.(${POSITIONS.join(',')})&order=season_id,week,manager_id,player_external_id`,
     'weekly_lineups'
   )
 

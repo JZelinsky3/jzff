@@ -221,7 +221,11 @@ async function buildLeaguePool(slug: string): Promise<Pool | null> {
         .from('weekly_lineups')
         .select('season_id, player_name, position')
         .in('season_id', seasonIds)
-        .order('id')
+        // Primary key order (0109 dropped the id column), so paging is stable.
+        .order('season_id')
+        .order('week')
+        .order('manager_id')
+        .order('player_external_id')
   )
 
   // One draft per season, by the shared rule. pams 2019 carries both a

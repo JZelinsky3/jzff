@@ -51,7 +51,7 @@ def load():
         d['sides'] += get('trade_sides?select=trade_id,manager_id,assets&trade_id=in.(' + ','.join(tids[i:i+50]) + ')&order=id')
     d['lineups'] = []
     for s in seasons:
-        d['lineups'] += get(f"weekly_lineups?select=season_id,week,manager_id,player_external_id,position,is_starter,points&season_id=eq.{s['id']}&order=id")
+        d['lineups'] += get(f"weekly_lineups?select=season_id,week,manager_id,player_external_id,position,is_starter,points&season_id=eq.{s['id']}&order=week,manager_id,player_external_id")
     json.dump(d, open(CACHE, 'w'))
     return d
 

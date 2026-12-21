@@ -177,10 +177,13 @@ async function allLineups(db: Db, seasonId: string, throughWeek: number) {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db
       .from('weekly_lineups')
-      .select('id, week, manager_id, player_external_id, player_name, position, slot, is_starter, points')
+      .select('week, manager_id, player_external_id, player_name, position, slot, is_starter, points')
       .eq('season_id', seasonId)
       .lte('week', throughWeek)
-      .order('id', { ascending: true })
+      // The primary key's order (0109 dropped the id column), so paging is stable.
+      .order('week', { ascending: true })
+      .order('manager_id', { ascending: true })
+      .order('player_external_id', { ascending: true })
       .range(from, from + 999)
     if (error || !data) break
     for (const r of data) out.push({ ...(r as Row), points: r.points == null ? null : Number(r.points) })

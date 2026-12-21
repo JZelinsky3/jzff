@@ -59,6 +59,13 @@ function ToneIcon({ tone }: { tone: Attention['tone'] }) {
       </svg>
     )
   }
+  if (tone === 'ok') {
+    return (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+        <circle cx="12" cy="12" r="9" /><line x1="12" y1="8" x2="12" y2="16" /><line x1="8" y1="12" x2="16" y2="12" />
+      </svg>
+    )
+  }
   if (tone === 'gold') {
     return (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
@@ -73,7 +80,7 @@ function ToneIcon({ tone }: { tone: Attention['tone'] }) {
   )
 }
 
-const TONE_WORD: Record<Attention['tone'], string> = { rust: 'Act', gold: 'Soon', steel: 'FYI' }
+const TONE_WORD: Record<Attention['tone'], string> = { rust: 'Act', ok: 'New', gold: 'Soon', steel: 'FYI' }
 
 export function NeedsYou({ items }: { items: Attention[] }) {
   if (items.length === 0) {

@@ -327,7 +327,7 @@ async function recoverLeague(league) {
     // Flag the permanently-lost stages so the summary is honest about them.
     const drafts = await get(`drafts?season_id=eq.${season.id}&select=id&limit=1`)
     if (drafts.length === 0) report.lostDrafts.push(season.year)
-    const lineups = await get(`weekly_lineups?season_id=eq.${season.id}&select=id&limit=1`)
+    const lineups = await get(`weekly_lineups?season_id=eq.${season.id}&select=week&limit=1`)
     if (lineups.length === 0) report.lostLineups.push(season.year)
   }
 
